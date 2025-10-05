@@ -1,0 +1,93 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satoshi Price Flasher</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; }
+        video { width: 300px; height: auto; border: 1px solid #ccc; }
+        canvas { display: none; }
+        #result { font-size: 24px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h1>Satoshi Price Flasher</h1>
+    <p>Select your currency:</p>
+    <select id="currency">
+        <option value="CAD" selected>Canadian (CAD)</option>
+        <option value="USD">American (USD)</option>
+    </select>
+    <br><br>
+    <video id="video" autoplay></video>
+    <br><br>
+    <button id="capture">Capture Price</button>
+    <div id="result"></div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const captureButton = document.getElementById('capture');
+        const resultDiv = document.getElementById('result');
+        const currencySelect = document.getElementById('currency');
+
+        // Start camera
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+            .then(stream => {
+                video.srcObject = stream;
+            })
+            .catch(err => {
+                console.error('Error accessing camera:', err);
+                resultDiv.innerText = 'Error accessing camera.';
+            });
+
+        captureButton.addEventListener('click', () => {
+            const context = canvas.getContext('2d');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            const imageDataUrl = canvas.toDataURL('image/png');
+
+            Tesseract.recognize(imageDataUrl, 'eng')
+                .then(({ data: { text } }) => {
+                    // Extract price from text (assuming it's a number like 10.99 or $10.99)
+                    const priceMatch = text.match(/\$?\s*(\d+(?:\.\d{1,2})?)/);
+                    if (priceMatch) {
+                        const price = parseFloat(priceMatch[1]);
+                        convertToSatoshis(price);
+                    } else {
+                        resultDiv.innerText = 'No price found in the image.';
+                    }
+                })
+                .catch(err => {
+                    console.error('OCR error:', err);
+                    resultDiv.innerText = 'Error processing image.';
+                });
+        });
+
+        function convertToSatoshis(price) {
+            const currency = currencySelect.value.toLowerCase();
+            fetch(`https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=${currency}`)
+                .then(response => response.json())
+                .then(data => {
+                    const btcPrice = data.bitcoin[currency];
+                    const satoshis = Math.round(price / btcPrice * 100000000);
+                    resultDiv.innerText = `${satoshis} Satoshis`;
+                    // Refresh the page after 5 seconds to prepare for the next price
+                    setTimeout(() => {
+                        location.reload();
+                    }, 5000);
+                })
+                .catch(err => {
+                    console.error('API error:', err);
+                    resultDiv.innerText = 'Error fetching Bitcoin price.';
+                });
+        }
+    </script>
+</body>
+</html>
